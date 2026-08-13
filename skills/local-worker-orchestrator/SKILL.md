@@ -1,6 +1,6 @@
 ---
 name: local-worker-orchestrator
-description: Host-agnostic orchestration skill for delegating coding work to local MCP workers (ornith_worker, qwen_worker, opus_worker). The current model remains the architect/orchestrator, decomposes the user's task into atomic worker-sized sub-tasks, runs workers sequentially, independently verifies every result, and produces factual per-run metrics plus an end-of-session worker report.
+description: Host-agnostic orchestration skill for delegating coding work to local MCP workers (ornith_worker and opus_worker). The current model remains the architect/orchestrator, decomposes the user's task into atomic worker-sized sub-tasks, runs workers sequentially, independently verifies every result, and produces factual per-run metrics plus an end-of-session worker report.
 ---
 
 # Local Worker Orchestrator
@@ -28,7 +28,6 @@ Local MCP workers are bounded executors, not architects.
 Available workers:
 
 - `ornith_worker`
-- `qwen_worker`
 - `opus_worker`
 
 MCP server:
@@ -98,18 +97,6 @@ Do not give Ornith a task like:
 
 The orchestrator must do that investigation/decomposition first.
 
-### Qwen
-
-Current hard runtime limits:
-
-- `max_cycles = 8`
-- `max_tool_calls = 6`
-- `max_edit_calls = 2`
-- `max_shell_calls = 2`
-- `max_edited_files = 2`
-- repository search allowed
-- no single-file lock
-
 ### Opus
 
 Current hard runtime limits:
@@ -122,22 +109,18 @@ Current hard runtime limits:
 - repository search allowed
 - no single-file lock
 
-Qwen and Opus currently have intentionally identical limits because there is not yet enough evidence to tune them separately.
-
 Do not silently change these limits in the skill. Runtime-limit changes are made in MCP first and then synchronized here.
 
 ## Worker routing
 
 Prefer `ornith_worker` by default for bounded implementation/edit/test work that fits its single-file contract.
 
-Use `qwen_worker` when:
+Use `opus_worker` when:
 
 - the task needs a little more local exploration;
 - up to two files are required;
 - repository search is needed;
 - Ornith's one-file contract is too narrow.
-
-Use `opus_worker` as an alternative bounded worker when a different reasoning profile is useful.
 
 Do not assume one worker is permanently better than another.
 
@@ -238,7 +221,7 @@ A worker should usually receive **one function, one behavior slice, one exact fi
 
 If the orchestrator cannot describe the expected behavior without phrases such as "handle all cases", "complete the whole flow", "implement the popup", or "make this endpoint work", the task is not atomic enough.
 
-### Examples suitable for Qwen/Opus
+### Examples suitable for Opus
 
 - inspect a narrow local area and implement a small two-file fix;
 - search for a known symbol and update a bounded usage;
@@ -466,7 +449,7 @@ Never silently repair a worker result and then credit the worker with success.
 
 ## Mandatory telemetry for every worker invocation
 
-After every call to `ornith_worker`, `qwen_worker`, or `opus_worker`, retain a WORKER RUN record.
+After every call to `ornith_worker` or `opus_worker`, retain a WORKER RUN record.
 
 ### Telemetry source of truth
 
@@ -491,7 +474,7 @@ Worker `result` is evidence about the task outcome, not the authoritative source
 
 ### WORKER RUN
 
-- Worker: `ornith_worker|qwen_worker|opus_worker`
+- Worker: `ornith_worker|opus_worker`
 - Task: concise description of the atomic sub-task
 - Task type: `read|analysis|bugfix|implementation|test|refactor|other`
 - Attempt: integer starting at 1

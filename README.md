@@ -7,7 +7,6 @@ Host-agnostic skill for delegating bounded coding tasks to local MCP workers whi
 The host must already have access to the `local-workers` MCP server with these tools:
 
 - `ornith_worker`
-- `qwen_worker`
 - `opus_worker`
 
 Installing this repository installs the orchestration instructions. It does not install or configure the MCP server.
