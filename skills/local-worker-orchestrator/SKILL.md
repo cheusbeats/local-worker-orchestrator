@@ -1,6 +1,6 @@
 ---
 name: local-worker-orchestrator
-description: Host-agnostic orchestration skill for delegating bounded coding work to the local MCP ornith_worker. The current model remains the architect/orchestrator, decomposes the user's task into atomic worker-sized sub-tasks, independently verifies every result, and reports factual runtime metrics plus measured token economics when a valid remote baseline exists.
+description: Host-agnostic orchestration skill for delegating coding work to local Ornith MCP workers, using ornith35_worker as primary and ornith_worker as a lightweight bounded fallback. The current model remains the architect/orchestrator, decomposes work, independently verifies results, and reports factual runtime metrics plus measured token economics when a valid remote baseline exists.
 ---
 
 # Local Worker Orchestrator
@@ -23,11 +23,12 @@ The orchestrator owns:
 - integration;
 - final answer.
 
-The local MCP worker is a bounded executor, not an architect.
+Local MCP workers are executors, not architects.
 
-Available worker:
+Available workers:
 
-- `ornith_worker`
+- `ornith35_worker` — primary
+- `ornith_worker` — lightweight bounded fallback
 
 MCP server:
 
@@ -53,9 +54,27 @@ Never pass the user's broad parent task unchanged to a local worker.
 
 These values mirror the current MCP runtime and must be used when decomposing work.
 
-### Ornith
+### Ornith 35B
 
-`ornith_worker` is the default coding worker.
+`ornith35_worker` is the default coding worker.
+
+Current runtime contract:
+
+- `max_cycles = none`
+- `max_tool_calls = none`
+- `max_edit_calls = none`
+- `max_shell_calls = none`
+- `max_edited_files = none`
+- repository search allowed
+- no single-file lock
+- `num_ctx = 32768`
+- timeout defaults to 20 minutes
+
+Missing hard caps do not authorize broad or vague delegation. Give Ornith 35B a concrete objective, known scope, acceptance criteria, and targeted verification. Keep architecture and ambiguous decisions with the orchestrator.
+
+### Ornith 9B
+
+`ornith_worker` is the lightweight bounded fallback.
 
 Current hard runtime limits:
 
@@ -67,7 +86,7 @@ Current hard runtime limits:
 - repository-wide search disabled
 - single-file lock enabled
 
-Therefore an Ornith task must normally mean:
+Therefore an Ornith 9B task must normally mean:
 
 - exactly one target file;
 - one concrete local objective;
@@ -77,7 +96,7 @@ Therefore an Ornith task must normally mean:
 - no architectural investigation;
 - no multi-file package of changes.
 
-A normal Ornith execution shape is:
+A normal Ornith 9B execution shape is:
 
 1. read the specified file or fragment;
 2. make one or two local edits in that same file;
@@ -85,7 +104,7 @@ A normal Ornith execution shape is:
 4. optionally use any remaining allowed read/tool budget;
 5. stop.
 
-Do not give Ornith a task like:
+Do not give Ornith 9B a task like:
 
 - "find and fix";
 - "update these three files";
@@ -100,9 +119,11 @@ Do not silently change these limits in the skill. Runtime-limit changes are made
 
 ## Worker routing
 
-Use `ornith_worker` only for bounded implementation/edit/test work that fits its single-file contract.
+Use `ornith35_worker` by default for delegable coding work.
 
-When a task requires repository search, multiple files, or broader investigation, decompose it into independent Ornith-sized units or keep it with the orchestrator. Do not widen Ornith's scope to force delegation.
+Use `ornith_worker` only when the user explicitly requests the lightweight worker, for a controlled comparison, or when Ornith 35B is unavailable. Its task must fit the single-file bounded contract.
+
+When work remains architecturally ambiguous, keep it with the orchestrator. Do not use Ornith 35B's unrestricted counters as permission to pass the broad parent task unchanged.
 
 Do not repeat the same task merely to generate benchmark data unless:
 
@@ -125,7 +146,7 @@ If the worker would still need to discover the scope, the task is not atomic eno
 
 The orchestrator must reduce it further.
 
-### Examples suitable for Ornith
+### Examples suitable for Ornith 9B
 
 - change one CSS property in one known file;
 - replace one condition in one class;
@@ -137,7 +158,7 @@ The orchestrator must reduce it further.
 - add one small, coherent selector group to one stylesheet;
 - run one exact syntax/test/check command.
 
-### Ornith granularity rule
+### Ornith 9B granularity rule
 
 `ornith_worker` must receive a **small finished mechanical unit**, not a broad contract.
 
@@ -145,7 +166,7 @@ The fact that all requested changes live in one file does NOT automatically make
 
 Split the task further when it contains several independent behavior groups.
 
-For example, do NOT give Ornith one task such as:
+For example, do NOT give Ornith 9B one task such as:
 
 - "implement the complete article typography";
 - "port the whole CSS contract";
@@ -160,7 +181,7 @@ Instead split it into independent runs such as:
 4. images + figure + figcaption;
 5. tables + mobile overflow.
 
-A good Ornith task should be reviewable as one small local change with one narrow expected outcome.
+A good Ornith 9B task should be reviewable as one small local change with one narrow expected outcome.
 
 If the requested change can be naturally divided into multiple semantic groups, prefer multiple sequential Ornith runs even when all groups touch the same file.
 
@@ -270,7 +291,7 @@ Do not ask a worker to read `AGENTS.md`, `CLAUDE.md`, or equivalent global proje
 
 The orchestrator should read project instructions itself and translate only relevant constraints into the worker task.
 
-## Ornith task template
+## Ornith 9B task template
 
 Use this shape when practical:
 
@@ -400,7 +421,7 @@ If an attempt is rejected or hits a limit:
 6. Keep scope narrow.
 7. Record the retry separately.
 
-For Ornith, do NOT use vague retry prompts such as:
+For Ornith 9B, do NOT use vague retry prompts such as:
 
 - "fix according to the remarks";
 - "correct your previous result";
@@ -422,7 +443,7 @@ Never silently repair a worker result and then credit the worker with success.
 
 ## Mandatory telemetry for every worker invocation
 
-After every call to `ornith_worker`, retain a WORKER RUN record.
+After every call to `ornith35_worker` or `ornith_worker`, retain a WORKER RUN record.
 
 ### Telemetry source of truth
 
@@ -447,7 +468,7 @@ Worker `result` is evidence about the task outcome, not the authoritative source
 
 ### WORKER RUN
 
-- Worker: `ornith_worker`
+- Worker: `ornith35_worker|ornith_worker`
 - Task: concise description of the atomic sub-task
 - Task type: `read|analysis|bugfix|implementation|test|refactor|other`
 - Attempt: integer starting at 1
@@ -515,6 +536,7 @@ Rules:
 - retries are separate rows;
 - do not merge failed and successful attempts;
 - use values such as `Cycles: 4/6`, `Tools: 3/5`, `Edits: 1/2`;
+- use `none` for an Ornith 35B runtime counter with no configured hard cap;
 - format `Local tokens` as `prompt/output/total` from top-level MCP metrics;
 - preserve exact runtime limit/error information.
 

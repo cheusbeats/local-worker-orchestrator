@@ -1,12 +1,13 @@
 # Local Worker Orchestrator
 
-Host-agnostic skill for delegating bounded coding tasks to the local MCP `ornith_worker` while the current model remains responsible for architecture, verification, and integration.
+Host-agnostic skill for delegating coding tasks to local Ornith MCP workers while the current model remains responsible for architecture, verification, and integration.
 
 ## Prerequisite
 
 The host must already have access to the `local-workers` MCP server with these tools:
 
-- `ornith_worker`
+- `ornith35_worker` — primary
+- `ornith_worker` — lightweight bounded fallback
 
 Installing this repository installs the orchestration instructions. It does not install or configure the MCP server.
 
