@@ -1,7 +1,7 @@
 interface:
   display_name: "Local Worker Orchestrator"
-  short_description: "Delegate bounded work to local MCP workers"
-  default_prompt: "Use $local-worker-orchestrator to delegate suitable coding subtasks to configured local workers."
+  short_description: "Delegate bounded work to a local MCP worker"
+  default_prompt: "Use $local-worker-orchestrator to delegate suitable coding subtasks to the configured ornith_worker."
 
 dependencies:
   tools:

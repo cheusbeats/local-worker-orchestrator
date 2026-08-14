@@ -1,6 +1,6 @@
 ---
 name: local-worker-orchestrator
-description: Host-agnostic orchestration skill for delegating coding work to local MCP workers (ornith_worker and opus_worker). The current model remains the architect/orchestrator, decomposes the user's task into atomic worker-sized sub-tasks, runs workers sequentially, independently verifies every result, and produces factual per-run metrics plus an end-of-session worker report.
+description: Host-agnostic orchestration skill for delegating bounded coding work to the local MCP ornith_worker. The current model remains the architect/orchestrator, decomposes the user's task into atomic worker-sized sub-tasks, independently verifies every result, and reports factual runtime metrics plus measured token economics when a valid remote baseline exists.
 ---
 
 # Local Worker Orchestrator
@@ -23,12 +23,11 @@ The orchestrator owns:
 - integration;
 - final answer.
 
-Local MCP workers are bounded executors, not architects.
+The local MCP worker is a bounded executor, not an architect.
 
-Available workers:
+Available worker:
 
 - `ornith_worker`
-- `opus_worker`
 
 MCP server:
 
@@ -97,34 +96,15 @@ Do not give Ornith a task like:
 
 The orchestrator must do that investigation/decomposition first.
 
-### Opus
-
-Current hard runtime limits:
-
-- `max_cycles = 8`
-- `max_tool_calls = 6`
-- `max_edit_calls = 2`
-- `max_shell_calls = 2`
-- `max_edited_files = 2`
-- repository search allowed
-- no single-file lock
-
 Do not silently change these limits in the skill. Runtime-limit changes are made in MCP first and then synchronized here.
 
 ## Worker routing
 
-Prefer `ornith_worker` by default for bounded implementation/edit/test work that fits its single-file contract.
+Use `ornith_worker` only for bounded implementation/edit/test work that fits its single-file contract.
 
-Use `opus_worker` when:
+When a task requires repository search, multiple files, or broader investigation, decompose it into independent Ornith-sized units or keep it with the orchestrator. Do not widen Ornith's scope to force delegation.
 
-- the task needs a little more local exploration;
-- up to two files are required;
-- repository search is needed;
-- Ornith's one-file contract is too narrow.
-
-Do not assume one worker is permanently better than another.
-
-Do not run multiple workers on the same task merely to benchmark them unless:
+Do not repeat the same task merely to generate benchmark data unless:
 
 - the user explicitly requests a comparison; or
 - the orchestrator has a concrete engineering reason to compare them.
@@ -220,13 +200,6 @@ For a legacy-framework endpoint, split by already-decided primitives:
 A worker should usually receive **one function, one behavior slice, one exact file scope, and one behavioral acceptance check**.
 
 If the orchestrator cannot describe the expected behavior without phrases such as "handle all cases", "complete the whole flow", "implement the popup", or "make this endpoint work", the task is not atomic enough.
-
-### Examples suitable for Opus
-
-- inspect a narrow local area and implement a small two-file fix;
-- search for a known symbol and update a bounded usage;
-- fix a targeted failing test and its implementation;
-- implement one small already-designed feature touching at most two files.
 
 ### Must remain with the orchestrator
 
@@ -449,7 +422,7 @@ Never silently repair a worker result and then credit the worker with success.
 
 ## Mandatory telemetry for every worker invocation
 
-After every call to `ornith_worker` or `opus_worker`, retain a WORKER RUN record.
+After every call to `ornith_worker`, retain a WORKER RUN record.
 
 ### Telemetry source of truth
 
@@ -474,7 +447,7 @@ Worker `result` is evidence about the task outcome, not the authoritative source
 
 ### WORKER RUN
 
-- Worker: `ornith_worker|opus_worker`
+- Worker: `ornith_worker`
 - Task: concise description of the atomic sub-task
 - Task type: `read|analysis|bugfix|implementation|test|refactor|other`
 - Attempt: integer starting at 1
@@ -509,6 +482,7 @@ MCP metrics:
 - `generation_seconds`
 - `prompt_tokens`
 - `output_tokens`
+- `local_total_tokens = prompt_tokens + output_tokens`
 
 Limit outcome:
 - `none`
@@ -532,8 +506,8 @@ If at least one local worker was invoked, the final response MUST include:
 
 One row per invocation:
 
-| # | Worker | Task | Type | Result | Time | Cycles | Tools | Edits | Shell | Files | Verification | Limit | Review |
-|---|--------|------|------|--------|------|--------|-------|-------|-------|-------|--------------|-------|--------|
+| # | Worker | Task | Type | Result | Time | Cycles | Tools | Edits | Shell | Files | Local tokens | Verification | Limit | Review |
+|---|--------|------|------|--------|------|--------|-------|-------|-------|-------|--------------|--------------|-------|--------|
 
 Rules:
 
@@ -541,6 +515,7 @@ Rules:
 - retries are separate rows;
 - do not merge failed and successful attempts;
 - use values such as `Cycles: 4/6`, `Tools: 3/5`, `Edits: 1/2`;
+- format `Local tokens` as `prompt/output/total` from top-level MCP metrics;
 - preserve exact runtime limit/error information.
 
 ## Per-worker session summary
@@ -560,12 +535,61 @@ For every worker used, report:
 - maximum tool calls;
 - average edit calls;
 - average shell calls;
+- total local prompt, output, and combined tokens across every invocation, including rejected attempts and retries;
 - tasks requiring a retry;
 - results requiring orchestrator correction.
 
 If data is insufficient, say `insufficient data`.
 
 Do not manufacture averages from missing metrics.
+
+## Mandatory token economics report
+
+After the worker report, include `TOKEN ECONOMICS` and separate these quantities:
+
+- **Local model tokens**: exact sum of Ollama `prompt_tokens` and `output_tokens` from MCP telemetry. These measure local compute. They are not OpenAI/Anthropic tokens and are not automatically "saved tokens".
+- **Local-path remote tokens**: tokens consumed by the host model while preparing the worker task, invoking MCP, reading its result, reviewing the diff, retrying, and reporting. Use an exact host/runtime usage delta only when exposed; otherwise write `unknown`.
+- **Remote baseline tokens**: exact usage from a control run by the normal host/subagent on the same task. Record model identifier plus input, cached input, output, reasoning, and total tokens when exposed. If any required usage is unavailable, mark it `unknown`.
+
+Never infer a subagent model. Record the exact runtime model identifier or `unknown`.
+
+Never claim token savings from local Ollama counts alone. A counterfactual remote run did not happen, so its usage cannot be reconstructed from characters, tool calls, duration, local tokens, or intuition.
+
+Calculate savings only for a valid paired comparison:
+
+`remote_token_delta = remote_baseline_total - local_path_remote_total`
+
+If model pricing and all billed token classes are known, also calculate:
+
+`remote_cost_delta = remote_baseline_cost - local_path_remote_cost`
+
+Keep token and money comparisons separate because input, cached input, output, and reasoning may have different prices.
+
+### Valid comparison requirements
+
+Require all of the following before reporting measured savings:
+
+- identical task statement and acceptance criteria;
+- identical starting repository state;
+- equivalent tools and authorization boundaries;
+- independent behavioral verification;
+- both results pass the same quality bar;
+- exact usage telemetry for both remote paths.
+
+Do not routinely run a paid remote control merely to populate the report. Run one only when the user explicitly requests benchmarking or when the orchestrator has a concrete evaluation reason.
+
+### Required verdict
+
+Report:
+
+- `Token verdict: saved | not_saved | unknown`;
+- exact token delta or `unknown`;
+- `Cost verdict: saved | not_saved | unknown`;
+- exact cost delta or `unknown`;
+- `Use verdict: justified | not_justified | unproven`;
+- one factual reason covering quality, retries, wall time, and baseline availability.
+
+Use `unproven` whenever no valid remote baseline exists. A successful local result without a control run is evidence of capability, not proof of token savings.
 
 ## Truncated or incomplete MCP responses
 
