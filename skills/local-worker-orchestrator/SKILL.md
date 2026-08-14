@@ -1,6 +1,6 @@
 ---
 name: local-worker-orchestrator
-description: Host-agnostic orchestration skill for delegating coding work to local Ornith MCP workers, using ornith35_worker as primary and ornith_worker as a lightweight bounded fallback. The current model remains the architect/orchestrator, decomposes work, independently verifies results, and reports factual runtime metrics plus measured token economics when a valid remote baseline exists.
+description: Host-agnostic orchestration skill for delegating bounded coding work to local Ornith MCP workers. The host remains the architect/orchestrator, routes each task to the smallest suitable worker, independently verifies results, and records factual runtime and token telemetry.
 ---
 
 # Local Worker Orchestrator
@@ -27,8 +27,8 @@ Local MCP workers are executors, not architects.
 
 Available workers:
 
-- `ornith35_worker` — primary
-- `ornith_worker` — lightweight bounded fallback
+- `ornith_worker` — fast bounded worker for small deterministic or mechanical tasks
+- `ornith35_worker` — bounded worker for medium implementations and proven-pattern transfer
 
 MCP server:
 
@@ -56,25 +56,26 @@ These values mirror the current MCP runtime and must be used when decomposing wo
 
 ### Ornith 35B
 
-`ornith35_worker` is the default coding worker.
+`ornith35_worker` handles medium bounded implementations and proven-pattern transfer.
 
 Current runtime contract:
 
-- `max_cycles = none`
-- `max_tool_calls = none`
-- `max_edit_calls = none`
-- `max_shell_calls = none`
-- `max_edited_files = none`
+- `max_cycles = 16`
+- `max_tool_calls = 16`
+- `max_edit_calls = 10`
+- `max_shell_calls = 4`
+- `max_edited_files = 6`
 - repository search allowed
 - no single-file lock
 - `num_ctx = 32768`
-- timeout defaults to 20 minutes
+- `think = true`
+- timeout defaults to 4 minutes / 240 seconds
 
-Missing hard caps do not authorize broad or vague delegation. Give Ornith 35B a concrete objective, known scope, acceptance criteria, and targeted verification. Keep architecture and ambiguous decisions with the orchestrator.
+These hard caps do not authorize broad or vague delegation. Give Ornith 35B a concrete objective, known scope, acceptance criteria, and targeted verification. Keep architecture and ambiguous decisions with the orchestrator.
 
 ### Ornith 9B
 
-`ornith_worker` is the lightweight bounded fallback.
+`ornith_worker` handles small deterministic or mechanical tasks.
 
 Current hard runtime limits:
 
@@ -85,6 +86,7 @@ Current hard runtime limits:
 - `max_edited_files = 1`
 - repository-wide search disabled
 - single-file lock enabled
+- `think = true`
 
 Therefore an Ornith 9B task must normally mean:
 
@@ -117,13 +119,35 @@ The orchestrator must do that investigation/decomposition first.
 
 Do not silently change these limits in the skill. Runtime-limit changes are made in MCP first and then synchronized here.
 
+Reasoning mode is part of each runtime profile. Both Ornith workers currently use `think = true`; do not change it automatically. Compare `think = true` with `think = false` only in a separate controlled benchmark with identical tasks, tools, context, limits, and verification.
+
 ## Worker routing
 
-Use `ornith35_worker` by default for delegable coding work.
+Use the smallest suitable local worker.
 
-Use `ornith_worker` only when the user explicitly requests the lightweight worker, for a controlled comparison, or when Ornith 35B is unavailable. Its task must fit the single-file bounded contract.
+Use `ornith_worker` for small deterministic or mechanical tasks when:
 
-When work remains architecturally ambiguous, keep it with the orchestrator. Do not use Ornith 35B's unrestricted counters as permission to pass the broad parent task unchanged.
+- one known file is involved;
+- the task has one concrete mechanical goal and exact scope;
+- the API is already known;
+- no architectural decision is required;
+- one narrow verification fits its runtime contract.
+
+Typical tasks include changing a return type, fixing one condition, replacing one wrapper, adding one known parameter, fixing one exact test defect, or making a small local CSS, Blade, or PHP change.
+
+Use `ornith35_worker` for medium bounded implementation and pattern transfer when:
+
+- the orchestrator has already resolved the architecture;
+- scope is known and relevant files are known or narrowly bounded;
+- the API or framework contract is established;
+- several related changes or files are required;
+- the task is too complex for Ornith 9B but still has targeted verification.
+
+Typical tasks include adapting a verified importer/exporter to another entity, implementing a bounded multi-file feature from a proven pattern, adding several related migrations, transferring an existing implementation pattern, or implementing a medium behavior slice with a known API.
+
+Keep architecture, broad repository investigation, unknown framework or package APIs, product decisions, implementation approach selection, vague bug hunting, unknown scope, and large cross-cutting refactors with the orchestrator.
+
+Neither worker is universally primary. Do not use Ornith 35B automatically merely because it is larger.
 
 Do not repeat the same task merely to generate benchmark data unless:
 
@@ -226,8 +250,9 @@ If the orchestrator cannot describe the expected behavior without phrases such a
 
 - architecture;
 - broad repository exploration;
-- Bitrix/Laravel/system behavior investigation;
+- Laravel, Filament, Livewire, Bitrix, package, or system behavior investigation when the exact API is unknown;
 - product/UX decisions;
+- implementation approach selection;
 - cache strategy decisions;
 - cross-cutting refactors;
 - migrations requiring broad design;
@@ -236,11 +261,39 @@ If the orchestrator cannot describe the expected behavior without phrases such a
 - large schema redesign;
 - system-wide changes.
 
+## Canonical reference implementation rule
+
+When the repository contains a verified implementation of the same or substantially equivalent behavior, treat it as the canonical reference.
+
+Before delegation, the orchestrator must:
+
+1. identify the working reference implementation;
+2. identify its relevant tests;
+3. identify the target implementation;
+4. determine only the factual differences between reference and target;
+5. provide the worker with exact reference paths and target-specific differences.
+
+The worker must adapt the proven pattern instead of redesigning it.
+
+Do not ask a worker to rediscover framework APIs, architecture, import/export patterns, validation conventions, or passing test patterns already demonstrated by the reference.
+
+Do not introduce a different implementation pattern unless the target genuinely requires different behavior. If adaptation requires a new architectural decision, return that decision to the orchestrator.
+
+Treat tasks such as "the Services import/export works; implement the same behavior for another entity" as pattern transfer, not greenfield development.
+
 ## Framework/API grounding rule
 
 Local workers must not invent framework APIs.
 
-For legacy or project-specific frameworks such as Bitrix, the orchestrator must establish the exact API contract before delegation.
+This rule applies to Laravel, Filament, Livewire, Bitrix, package-specific APIs, version-specific APIs, and legacy or project-specific APIs.
+
+Existing verified project code outranks worker memory.
+
+Use this priority when grounding an API:
+
+1. an existing working example in the current project;
+2. exact installed package/version behavior established by the orchestrator;
+3. exact official API contract established by the orchestrator.
 
 When the task depends on framework primitives, the worker prompt should include the exact known class/method/function or existing project example that must be used.
 
@@ -251,9 +304,28 @@ Examples:
 - exact existing project helper/method to call;
 - exact component parameter or cache-key strategy.
 
-Do not delegate: "choose the correct Bitrix cache API" or "find how this legacy API works".
+Do not delegate tasks such as:
+
+- "figure out how Filament importers work";
+- "choose the correct Filament API";
+- "find the correct actingAs chain";
+- "decide which Laravel/Filament primitive to use";
+- "choose the correct Bitrix cache API";
+- "find how this legacy API works".
 
 If the framework contract is not known, the orchestrator investigates first. Only the mechanical implementation step is delegated.
+
+## Implementation/test separation rule
+
+For non-trivial local-worker tasks, do not combine a medium implementation and a complete test suite in one invocation.
+
+Prefer:
+
+1. implement one bounded behavior;
+2. verify the implementation with the host;
+3. write or adjust targeted tests in a separate invocation.
+
+Combine implementation and tests only when both parts are individually small and the framework/API contract is already known.
 
 ## Worker prompt construction
 
@@ -320,6 +392,51 @@ Use the one allowed shell call:
 <exact targeted verification command>
 
 The MCP runtime enforces the actual tool/edit/file/shell limits. Do not rely on prompt wording as the safety boundary.
+
+## Ornith 35B task template
+
+Use this shape when practical. Include a canonical reference when one is available.
+
+Goal
+<one bounded implementation outcome>
+
+Canonical reference
+<exact paths to an existing verified implementation when available>
+
+Scope
+<exact known files or narrow directory>
+
+Known API/framework contract
+<exact API, existing project example, or package primitive>
+
+Differences from reference
+<only factual target-specific differences>
+
+Required behavior
+<exact required behavior>
+
+Restrictions
+- Do not redesign an already working pattern.
+- Do not invent framework/package APIs.
+- Do not expand scope beyond the bounded objective.
+- No unrelated refactor or improvements.
+- If the supplied reference/API is insufficient and a new architectural/API decision is required, stop and report the blocker.
+
+Verification
+<targeted verification appropriate to this task>
+
+## Uncertainty stop rule
+
+A local worker must not spend its runtime budget repeatedly rediscovering scope or guessing an unknown framework/package API.
+
+Stop and report the exact blocker when completion requires:
+
+- an API decision not supplied by the orchestrator;
+- broad architectural investigation;
+- choosing between incompatible implementation patterns;
+- repository-wide rediscovery because the supplied scope or reference is insufficient.
+
+A precise blocker is preferable to a speculative implementation. This rule works with hard limits, not instead of them.
 
 ## Sequential-only rule
 
@@ -536,7 +653,8 @@ Rules:
 - retries are separate rows;
 - do not merge failed and successful attempts;
 - use values such as `Cycles: 4/6`, `Tools: 3/5`, `Edits: 1/2`;
-- use `none` for an Ornith 35B runtime counter with no configured hard cap;
+- for Ornith 35B, report cycles as `used/16`, tools as `used/16`, edits as `used/10`, shell as `used/4`, and files as `used/6`;
+- for Ornith 9B, report cycles as `used/6`, tools as `used/5`, edits as `used/2`, shell as `used/1`, and files as `used/1`;
 - format `Local tokens` as `prompt/output/total` from top-level MCP metrics;
 - preserve exact runtime limit/error information.
 
@@ -576,6 +694,8 @@ After the worker report, include `TOKEN ECONOMICS` and separate these quantities
 Never infer a subagent model. Record the exact runtime model identifier or `unknown`.
 
 Never claim token savings from local Ollama counts alone. A counterfactual remote run did not happen, so its usage cannot be reconstructed from characters, tool calls, duration, local tokens, or intuition.
+
+Very high cumulative local prompt tokens signal context/tool-history amplification and may indicate over-broad task scope or excessive iteration.
 
 Calculate savings only for a valid paired comparison:
 
@@ -626,6 +746,10 @@ If an MCP response is truncated by the host/client layer:
 Independent code verification remains authoritative for accepting or rejecting the engineering result.
 
 ## Limit observations
+
+In the observed production-like Ornith 35B session, accepted tasks used at most 14 cycles and 13 tools, while failed tasks reached 29 cycles/28 tools and 36 cycles/41 tools without becoming correct. The current 16-cycle and 16-tool caps are therefore evidence-based guards.
+
+Do not raise these limits after one rejected task. If accepted tasks repeatedly hit 16/16, accumulate evidence before reconsidering them. If a task is rejected well below limits, investigate quality, granularity, and API grounding rather than budget. If it hits 16/16, inspect decomposition and canonical-reference quality first.
 
 For every worker used, state only observed facts:
 

@@ -6,8 +6,10 @@ Host-agnostic skill for delegating coding tasks to local Ornith MCP workers whil
 
 The host must already have access to the `local-workers` MCP server with these tools:
 
-- `ornith35_worker` — primary
-- `ornith_worker` — lightweight bounded fallback
+- `ornith_worker` — lightweight bounded worker for small deterministic or mechanical tasks
+- `ornith35_worker` — bounded 35B worker for medium implementations and proven-pattern transfer
+
+The host selects the smallest suitable worker; neither worker is universally primary.
 
 Installing this repository installs the orchestration instructions. It does not install or configure the MCP server.
 
